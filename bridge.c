@@ -44,7 +44,7 @@ static void sendpart(void *p,const LiteRtLmStreamChunk *chunk){
  (*env)->DeleteLocalRef(env,b);
  if(attach)(*s->vm)->DetachCurrentThread(s->vm);
 }
-JNIEXPORT jbyteArray JNICALL Java_kr_local_gemma_Server_infer(JNIEnv *e,jclass cls,jobjectArray parts,jint max,jfloat temp,jobject sink){
+JNIEXPORT jbyteArray JNICALL Java_kr_local_gemma_Server_infer(JNIEnv *e,jclass cls,jobjectArray parts,jint max,jfloat temp,jint top_k,jfloat top_p,jboolean seeded,jint seed,jobject sink){
  LiteRtLmConversationConfig *cfg=NULL;LiteRtLmSessionConfig *sc=NULL;LiteRtLmConversation *conv=NULL;
  LiteRtLmSamplerParams *sp=NULL;LiteRtLmJsonResponse *r=NULL;
  char *a[4]={0};jbyteArray ret=NULL;const char *text=NULL;Stream st={0};
@@ -57,8 +57,15 @@ JNIEXPORT jbyteArray JNICALL Java_kr_local_gemma_Server_infer(JNIEnv *e,jclass c
  C(conversation_config_create(&cfg))
  C(session_config_create(&sc))
  C(session_config_set_max_output_tokens(sc,max))
- C(sampler_params_create(temp>0?1:3,&sp))
- if(temp>0){C(sampler_params_set_top_k(sp,40)) C(sampler_params_set_temperature(sp,temp))}
+ LiteRtLmSamplerType sampler=temp==0?kLiteRtLmSamplerTypeGreedy:
+    top_p<1?kLiteRtLmSamplerTypeTopP:kLiteRtLmSamplerTypeTopK;
+ C(sampler_params_create(sampler,&sp))
+ if(temp>0){
+  C(sampler_params_set_top_k(sp,top_k))
+  C(sampler_params_set_temperature(sp,temp))
+  if(sampler==kLiteRtLmSamplerTypeTopP){C(sampler_params_set_top_p(sp,top_p))}
+  if(seeded){C(sampler_params_set_seed(sp,seed))}
+ }
  C(session_config_set_sampler_params(sc,sp))
  C(conversation_config_set_session_config(cfg,sc))
  if(a[0]){C(conversation_config_set_system_message(cfg,a[0]))}

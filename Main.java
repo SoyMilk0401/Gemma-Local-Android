@@ -16,11 +16,12 @@ public class Main extends Activity {
  ProgressBar progress;
  LinearLayout home,manager;
  ScrollView scroll;
- Button manage;
+ Button manage,sampling;
  Button[] actions=new Button[2],erase=new Button[2];
  TextView[] info=new TextView[2];
  Switch lan,mtp,screen;
  Spinner ctx;
+ EditText customContext;
  Button start,pick,chat;
  View blackScreen;
  boolean resumed;
@@ -51,14 +52,47 @@ public class Main extends Activity {
   state=label("",18,0xff91e8ce);detail=label("",14,0xffbed0d8);addr=label("",16,Color.WHITE);
   start=button("서버 시작",v->{
    if(Server.active){stopService(new Intent(this,Server.class));return;}
+   int preset=ctx.getSelectedItemPosition();
+   int context;
+   if(preset==lengths.length){
+    try{
+     context=Integer.parseInt(customContext.getText().toString().trim());
+     if(context<512||context>32000)throw new NumberFormatException();
+    }catch(NumberFormatException e){
+     customContext.setError("512~32,000 사이의 정수를 입력하세요.");
+     customContext.requestFocus();
+     return;
+    }
+   }else context=lengths[preset];
    note="";Server.status="시작 요청 중";
-   getPreferences(0).edit().putInt("ctx",ctx.getSelectedItemPosition()).putBoolean("mtp",mtp.isChecked()).putBoolean("lan",lan.isChecked()).apply();
-   startForegroundService(new Intent(this,Server.class).putExtra("ctx",lengths[ctx.getSelectedItemPosition()]).putExtra("lan",lan.isChecked()).putExtra("mtp",mtp.isChecked()));
+   android.content.SharedPreferences.Editor settings=getPreferences(0).edit()
+    .putInt("ctx",preset).putBoolean("mtp",mtp.isChecked()).putBoolean("lan",lan.isChecked());
+   if(preset==lengths.length)settings.putInt("custom_context",context);
+   settings.apply();
+   startForegroundService(new Intent(this,Server.class).putExtra("sampling",getPreferences(0).getString("sampling","0,40,1,,512")).putExtra("ctx",context).putExtra("lan",lan.isChecked()).putExtra("mtp",mtp.isChecked()));
   });
   chat=button("웹 채팅 열기",v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("http://127.0.0.1:8080/"))));
   button("서빙 모니터 및 로그",v->showMonitor());
   label("컨텍스트 길이  ·  입력 + 출력",14,0xffbed0d8);
-  ctx=add(new Spinner(this),48);ctx.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"16,384","20,480","24,000","25,000  (실험용)"}));ctx.setSelection(getPreferences(0).getInt("ctx",2));
+  ctx=add(new Spinner(this),48);
+  ctx.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
+   new String[]{"16,384","20,480","24,000","25,000  (실험용)","직접 입력"}));
+  customContext=add(new EditText(this),52);
+  customContext.setSingleLine();
+  customContext.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+  customContext.setHint("512~32,000 토큰");
+  customContext.setContentDescription("컨텍스트 길이 직접 입력");
+  customContext.setText(Integer.toString(getPreferences(0).getInt("custom_context",24000)));
+  ctx.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+   public void onItemSelected(AdapterView<?> parent,View item,int position,long id){
+    customContext.setVisibility(position==lengths.length?View.VISIBLE:View.GONE);
+   }
+   public void onNothingSelected(AdapterView<?> parent){customContext.setVisibility(View.GONE);}
+  });
+  int preferredContext=getPreferences(0).getInt("ctx",2);
+  ctx.setSelection(preferredContext);
+  customContext.setVisibility(preferredContext==lengths.length?View.VISIBLE:View.GONE);
+  sampling=button("생성 옵션",v->samplingDialog());
   mtp=toggle("MTP 가속",getPreferences(0).getBoolean("mtp",true));lan=toggle("같은 Wi-Fi에서 접속 허용",getPreferences(0).getBoolean("lan",true));
   label("인증 없는 HTTP 서버입니다. 신뢰하는 Wi-Fi에서만 공유하세요.",13,0xffe9c999);
   screen=toggle("이 화면을 켜진 상태로 유지",false);screen.setOnCheckedChangeListener((v,enabled)->{
@@ -95,6 +129,32 @@ public class Main extends Activity {
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},2);
  }
  static int[] lengths={16384,20480,24000,25000};
+ void samplingDialog(){
+  String[] values=getPreferences(0).getString("sampling","0,40,1,,512").split(",",-1);
+  String[] labels={"Temperature (0 = Greedy)","Top-K","Top-P (0~1)","Seed (선택)","기본 최대 출력 (1~2,048)"};
+  LinearLayout form=new LinearLayout(this);form.setOrientation(1);
+  form.setPadding(dp(20),0,dp(20),0);
+  EditText[] fields=new EditText[values.length];
+  for(int i=0;i<fields.length;i++){
+   TextView label=new TextView(this);label.setText(labels[i]);form.addView(label);
+   EditText field=new EditText(this);field.setSingleLine();
+   field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+   field.setText(values[i]);form.addView(field);fields[i]=field;
+  }
+  ScrollView scroller=new ScrollView(this);scroller.addView(form);
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("생성 옵션").setView(scroller)
+   .setNegativeButton("취소",null).setPositiveButton("저장",null).create();
+  dialog.show();
+  dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   String[] entered=new String[fields.length];
+   for(int i=0;i<fields.length;i++)entered[i]=fields[i].getText().toString().trim();
+   try{
+    Server.Sampling.parse(String.join(",",entered));
+    getPreferences(0).edit().putString("sampling",String.join(",",entered)).apply();
+    dialog.dismiss();
+   }catch(IllegalArgumentException ex){Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();}
+  });
+ }
  void showMonitor(){
   LinearLayout content=new LinearLayout(this);
   content.setOrientation(1);content.setPadding(dp(18),dp(12),dp(18),dp(12));
@@ -154,7 +214,7 @@ public class Main extends Activity {
   detail.setText("가용 RAM   "+Server.ram()+" MiB     "+Server.timing);
   addr.setText(Server.ready?"http://127.0.0.1:8080/v1\n"+Server.address:"");
   start.setText(Server.active?"서버 중지":"서버 시작");start.setEnabled(!copying&&Transfer.current==null&&exists);chat.setEnabled(Server.ready);
-  pick.setEnabled(!busy);ctx.setEnabled(!busy);lan.setEnabled(!busy);mtp.setEnabled(!busy);
+  pick.setEnabled(!busy);ctx.setEnabled(!busy);customContext.setEnabled(!busy);sampling.setEnabled(!busy);lan.setEnabled(!busy);mtp.setEnabled(!busy);
   progressText.setText(Server.active?"모델을 변경하려면 서버를 먼저 중지하세요.":copying?note:Transfer.status);
   progress.setVisibility(Transfer.current!=null?View.VISIBLE:View.GONE);
   progress.setProgress(Transfer.percent);

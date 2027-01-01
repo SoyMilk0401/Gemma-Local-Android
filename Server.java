@@ -14,7 +14,7 @@ public class Server extends Service {
  static volatile String status="시작 대기",address="",timing="";
  static native void load(String path,String cache,int ctx,boolean mtp);
  static native void unload();
- static native byte[] infer(byte[][] input,int max,float temp,Client sink);
+ static native byte[] infer(byte[][] input,int max,float temp,int topK,float topP,boolean seeded,int seed,Client sink);
  static long ram(){
   try(BufferedReader r=new BufferedReader(new FileReader("/proc/meminfo"))){
    String l;while((l=r.readLine())!=null)if(l.startsWith("MemAvailable:"))return Long.parseLong(l.split("\\s+")[1])/1024;
@@ -23,7 +23,29 @@ public class Server extends Service {
  final Object gate=new Object();
  final List<ServerSocket> servers=new CopyOnWriteArrayList<>();
  final ExecutorService workers=new ThreadPoolExecutor(0,6,10,TimeUnit.SECONDS,new SynchronousQueue<>());
- volatile boolean stopping;int ctx;boolean mtp;
+ volatile boolean stopping; Sampling defaults;int ctx;boolean mtp;
+ static final class Sampling {
+  final float temperature,topP;
+  final int topK,max;
+  final Integer seed;
+  Sampling(float temperature,int topK,float topP,Integer seed,int max){
+   if(!Float.isFinite(temperature)||temperature<0||topK<1||!Float.isFinite(topP)||topP<0||topP>1||max<1||max>2048)
+    throw new IllegalArgumentException("Temperature ≥ 0, Top-K ≥ 1, Top-P 0~1, 출력 1~2,048");
+   this.temperature=temperature;this.topK=topK;this.topP=topP;this.seed=seed;this.max=max;
+  }
+  static Sampling parse(String text){
+   String[] a=text.split(",",-1);
+   try{return new Sampling(Float.parseFloat(a[0]),Integer.parseInt(a[1]),Float.parseFloat(a[2]),
+     a[3].isEmpty()?null:Integer.valueOf(a[3]),Integer.parseInt(a[4]));}
+   catch(NumberFormatException e){throw new IllegalArgumentException("옵션에 유효한 숫자를 입력하세요.");}
+  }
+  Sampling override(JSONObject req)throws JSONException{
+   return new Sampling(req.has("temperature")?(float)req.getDouble("temperature"):temperature,
+    req.has("top_k")?req.getInt("top_k"):topK,req.has("top_p")?(float)req.getDouble("top_p"):topP,
+    req.has("seed")?Integer.valueOf(req.getInt("seed")):seed,
+    Math.min(2048,Math.max(1,req.has("max_tokens")?req.getInt("max_tokens"):max)));
+  }
+ }
  public IBinder onBind(Intent i){return null;}
  public int onStartCommand(Intent i,int flags,int id){
   if(active){stopSelf();return START_NOT_STICKY;}
@@ -34,6 +56,7 @@ public class Server extends Service {
   PendingIntent pi=PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE);
   startForeground(1,new Notification.Builder(this,"run").setContentTitle("Gemma Local").setContentText("GPU 서버 실행 중 • 탭하여 관리").setContentIntent(pi).setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true).build());
   ctx=i.getIntExtra("ctx",24000);mtp=i.getBooleanExtra("mtp",true);
+  defaults=Sampling.parse(i.getStringExtra("sampling")==null?"0,40,1,,512":i.getStringExtra("sampling"));
   ServingLog.record(this,"START "+Models.selected(this).title()+" ctx="+ctx+" mtp="+mtp);
   new Thread(()->{
    int low=0;
@@ -57,7 +80,7 @@ public class Server extends Service {
      if(i.getBooleanExtra("lan",true))wifi();
      System.loadLibrary("litert-lm");System.loadLibrary("bridge");
      load(Models.selected(this).file(this).getAbsolutePath(),getCacheDir().getAbsolutePath(),ctx,mtp);
-     infer(new byte[][]{null,null,null,"{\"role\":\"user\",\"content\":\"안녕\"}".getBytes(UTF_8)},1,0,null);
+     infer(new byte[][]{null,null,null,"{\"role\":\"user\",\"content\":\"안녕\"}".getBytes(UTF_8)},1,0,40,1,false,0,null);
      if(stopping)return;
      status="실행 중   ·   "+ctx+"   ·   MTP "+(mtp?"ON":"OFF");ready=true;
      ServingLog.record(this,"READY");
@@ -144,7 +167,7 @@ public class Server extends Service {
    if(m.length()==0)throw new JSONException("messages");
    a[3]=m.remove(m.length()-1).toString().getBytes(UTF_8);
    if(m.length()>0)a[2]=m.toString().getBytes(UTF_8);
-   boolean stream=req.optBoolean("stream");int max=Math.min(2048,Math.max(1,req.optInt("max_tokens",512)));
+   boolean stream=req.optBoolean("stream");Sampling options=defaults.override(req);
    synchronized(gate){
     if(!ready){json(503,"{}");return;}
     if(stream){streaming=true;reply(200,"text/event-stream","");}
@@ -152,7 +175,7 @@ public class Server extends Service {
     boolean ok=false;
     ServingLog.begin();
     try {
-    byte[] ret=infer(a,max,(float)req.optDouble("temperature",0),stream&&a[1]==null?this:null);
+    byte[] ret=infer(a,options.max,options.temperature,options.topK,options.topP,options.seed!=null,options.seed==null?0:options.seed,stream&&a[1]==null?this:null);
     timing=String.format(Locale.US,"최근 응답 %.2f초",(System.nanoTime()-begin)/1e9);
     String reason="stop";
     if(ret!=null){
