@@ -22,6 +22,9 @@ public class Main extends Activity {
  Switch lan,mtp,screen;
  Spinner ctx;
  Button start,pick,chat;
+ View blackScreen;
+ boolean resumed;
+ final Runnable protectScreen=this::showBlackScreen;
  Handler h=new Handler(Looper.getMainLooper());
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  <T extends View>T add(T v,int height){
@@ -58,7 +61,14 @@ public class Main extends Activity {
   ctx=add(new Spinner(this),48);ctx.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"16,384","20,480","24,000","25,000  (실험용)"}));ctx.setSelection(getPreferences(0).getInt("ctx",2));
   mtp=toggle("MTP 가속",getPreferences(0).getBoolean("mtp",true));lan=toggle("같은 Wi-Fi에서 접속 허용",getPreferences(0).getBoolean("lan",true));
   label("인증 없는 HTTP 서버입니다. 신뢰하는 Wi-Fi에서만 공유하세요.",13,0xffe9c999);
-  screen=toggle("이 화면을 켜진 상태로 유지",false);screen.setOnCheckedChangeListener((v,b)->box.setKeepScreenOn(b));
+  screen=toggle("이 화면을 켜진 상태로 유지",false);screen.setOnCheckedChangeListener((v,enabled)->{
+   if(enabled)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+   else {
+    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    hideBlackScreen();
+   }
+   scheduleProtection();
+  });
   label("API 모델 ID   local    /    최대 출력 2,048토큰\n메모리 부족 시 서버가 자동으로 중지됩니다.",14,0xffbed0d8);
   box=root;
   manager=add(new LinearLayout(this),-1);manager.setOrientation(1);box=manager;
@@ -123,6 +133,7 @@ public class Main extends Activity {
   super.onSaveInstanceState(b);b.putBoolean("manager",manager.getVisibility()==View.VISIBLE);
  }
  public void onBackPressed(){
+  if(blackScreen!=null){hideBlackScreen();scheduleProtection();return;}
   if(manager.getVisibility()==View.VISIBLE)showManager(false);else super.onBackPressed();
  }
  void action(Models m){
@@ -157,8 +168,39 @@ public class Main extends Activity {
   }
  }
  Runnable refresh=new Runnable(){public void run(){update();h.postDelayed(this,600);}};
- protected void onResume(){super.onResume();h.post(refresh);}
- protected void onPause(){h.removeCallbacks(refresh);super.onPause();}
+ void scheduleProtection(){
+  h.removeCallbacks(protectScreen);
+  if(resumed&&hasWindowFocus()&&screen!=null&&screen.isChecked()&&blackScreen==null)
+   h.postDelayed(protectScreen,15000);
+ }
+ void showBlackScreen(){
+  if(!resumed||!hasWindowFocus()||!screen.isChecked()||blackScreen!=null)return;
+  FrameLayout decor=(FrameLayout)getWindow().getDecorView();
+  blackScreen=new View(this);
+  blackScreen.setBackgroundColor(Color.BLACK);
+  blackScreen.setContentDescription("화면 보호 중. 탭하여 해제");
+  blackScreen.setOnClickListener(v->{hideBlackScreen();scheduleProtection();});
+  scroll.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+  decor.addView(blackScreen,new FrameLayout.LayoutParams(-1,-1));
+  getWindow().getInsetsController().hide(WindowInsets.Type.systemBars());
+ }
+ void hideBlackScreen(){
+  if(blackScreen==null)return;
+  ((ViewGroup)blackScreen.getParent()).removeView(blackScreen);
+  blackScreen=null;
+  scroll.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+  getWindow().getInsetsController().show(WindowInsets.Type.systemBars());
+ }
+ @Override public void onUserInteraction(){super.onUserInteraction();scheduleProtection();}
+ @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);scheduleProtection();}
+ protected void onResume(){super.onResume();resumed=true;h.post(refresh);scheduleProtection();}
+ protected void onPause(){
+  resumed=false;
+  h.removeCallbacks(refresh);
+  h.removeCallbacks(protectScreen);
+  hideBlackScreen();
+  super.onPause();
+ }
  protected void onActivityResult(int req,int res,Intent data){
   super.onActivityResult(req,res,data);if(res!=RESULT_OK||req!=1||copying||Server.active)return;
   if(Transfer.current!=null)return;
