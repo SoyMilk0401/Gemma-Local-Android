@@ -64,6 +64,11 @@ public class Main extends Activity {
      return;
     }
    }else context=lengths[preset];
+   Models selected=Models.selected(this);
+   if(context>selected.contextLimit()){
+    Toast.makeText(this,"이 모델의 컨텍스트 상한은 "+selected.contextLimit()+"토큰입니다.",Toast.LENGTH_LONG).show();
+    return;
+   }
    if(Models.selected(this)==Models.B12 && (context!=512 || mtp.isChecked())){
     Toast.makeText(this,"12B 실험 모드에서는 512토큰과 MTP 끄기를 사용하세요.",Toast.LENGTH_LONG).show();
     return;
@@ -73,7 +78,7 @@ public class Main extends Activity {
     .putInt("ctx",preset).putBoolean("mtp",mtp.isChecked()).putBoolean("lan",lan.isChecked());
    if(preset==lengths.length)settings.putInt("custom_context",context);
    settings.apply();
-   startForegroundService(new Intent(this,Server.class).putExtra("sampling",getPreferences(0).getString("sampling","0,40,1,,512")).putExtra("ctx",context).putExtra("lan",lan.isChecked()).putExtra("mtp",mtp.isChecked()));
+   startForegroundService(new Intent(this,Server.class).putExtra("sampling",getPreferences(0).getString("sampling","0,40,1,,512")).putExtra("ctx",context).putExtra("lan",lan.isChecked()).putExtra("mtp",selected.supportsMtp()&&mtp.isChecked()));
   });
   chat=button("웹 채팅 열기",v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("http://127.0.0.1:8080/"))));
   button("서빙 모니터 및 로그",v->showMonitor());
@@ -99,6 +104,7 @@ public class Main extends Activity {
   sampling=button("생성 옵션",v->samplingDialog());
   mtp=toggle("MTP 가속",getPreferences(0).getBoolean("mtp",true));lan=toggle("같은 Wi-Fi에서 접속 허용",getPreferences(0).getBoolean("lan",true));
   label("인증 없는 HTTP 서버입니다. 신뢰하는 Wi-Fi에서만 공유하세요.",13,0xffe9c999);
+  configureModel(Models.selected(this),false);
   screen=toggle("이 화면을 켜진 상태로 유지",false);screen.setOnCheckedChangeListener((v,enabled)->{
    if(enabled)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
    else {
@@ -206,12 +212,22 @@ public class Main extends Activity {
   if(Server.active||copying||Transfer.current!=null)return;
   if(m.installed(this)){
    m.select(this);
-   if(m==Models.B12){ctx.setSelection(lengths.length);customContext.setText("512");mtp.setChecked(false);}
+   configureModel(m,true);
    note="";Transfer.status="";Server.status="시작 대기";Server.timing="";
    showManager(false);update();return;
   }
   if(!Transfer.wifi(this)){Transfer.status="Wi-Fi 연결 후 다시 시도하세요.";return;}
   Transfer.start(this,m);update();
+ }
+ void configureModel(Models model,boolean switched){
+  if(model.qwen()||model==Models.B12){
+   ctx.setSelection(lengths.length);
+   int value=getPreferences(0).getInt("custom_context",model.initialContext());
+   if(switched||value>model.contextLimit())value=model.initialContext();
+   customContext.setText(String.valueOf(value));
+   if(switched)mtp.setChecked(model==Models.Q2_MTP);
+  }
+  if(!model.supportsMtp()||model==Models.B12)mtp.setChecked(false);
  }
  void update(){
   Models selected=Models.selected(this);
@@ -221,7 +237,8 @@ public class Main extends Activity {
   detail.setText("가용 RAM   "+Server.ram()+" MiB     "+Server.timing);
   addr.setText(Server.ready?"http://127.0.0.1:8080/v1\n"+Server.address:"");
   start.setText(Server.active?"서버 중지":"서버 시작");start.setEnabled(!copying&&Transfer.current==null&&exists);chat.setEnabled(Server.ready);
-  pick.setEnabled(!busy);ctx.setEnabled(!busy);customContext.setEnabled(!busy);sampling.setEnabled(!busy);lan.setEnabled(!busy);mtp.setEnabled(!busy);
+  pick.setEnabled(!busy);ctx.setEnabled(!busy);customContext.setEnabled(!busy);sampling.setEnabled(!busy);lan.setEnabled(!busy);mtp.setEnabled(!busy&&selected.supportsMtp()&&selected!=Models.B12);
+  mtp.setText(selected.supportsMtp()?"MTP 가속":"MTP 가속 · 이 파일에서 미지원");
   progressText.setText(Server.active?"모델을 변경하려면 서버를 먼저 중지하세요.":copying?note:Transfer.status);
   progress.setVisibility(Transfer.current!=null?View.VISIBLE:View.GONE);
   progress.setProgress(Transfer.percent);
@@ -286,7 +303,7 @@ public class Main extends Activity {
     note="SHA-256 검증 중";Transfer.verify(tmp,m,false);
     if(!m.installed(this)&&!tmp.renameTo(m.target(this)))throw new IOException("저장 실패");
     Models imported=m;
-    runOnUiThread(()->{imported.select(this);if(imported==Models.B12){ctx.setSelection(lengths.length);customContext.setText("512");mtp.setChecked(false);}});
+    runOnUiThread(()->{imported.select(this);configureModel(imported,true);});
     note=m.title()+" 준비 완료";
    }catch(Exception ex){note=ex.getMessage();}finally{tmp.delete();Transfer.status=note;copying=false;}
   }).start();

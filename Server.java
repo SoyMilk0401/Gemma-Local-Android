@@ -55,7 +55,7 @@ public class Server extends Service {
   nm.createNotificationChannel(new NotificationChannel("run","모델 서버",2));
   PendingIntent pi=PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE);
   startForeground(1,new Notification.Builder(this,"run").setContentTitle("Gemma Local").setContentText("GPU 서버 실행 중 • 탭하여 관리").setContentIntent(pi).setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true).build());
-  ctx=i.getIntExtra("ctx",24000);mtp=i.getBooleanExtra("mtp",true);
+  ctx=i.getIntExtra("ctx",24000);mtp=Models.selected(this).supportsMtp()&&i.getBooleanExtra("mtp",true);
   defaults=Sampling.parse(i.getStringExtra("sampling")==null?"0,40,1,,512":i.getStringExtra("sampling"));
   ServingLog.record(this,"START "+Models.selected(this).title()+" ctx="+ctx+" mtp="+mtp);
   new Thread(()->{
