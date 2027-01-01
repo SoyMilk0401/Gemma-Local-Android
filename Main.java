@@ -17,8 +17,8 @@ public class Main extends Activity {
  LinearLayout home,manager;
  ScrollView scroll;
  Button manage,sampling;
- Button[] actions=new Button[2],erase=new Button[2];
- TextView[] info=new TextView[2];
+ Button[] actions=new Button[Models.values().length],erase=new Button[Models.values().length];
+ TextView[] info=new TextView[Models.values().length];
  Switch lan,mtp,screen;
  Spinner ctx;
  EditText customContext;
@@ -64,6 +64,10 @@ public class Main extends Activity {
      return;
     }
    }else context=lengths[preset];
+   if(Models.selected(this)==Models.B12 && (context!=512 || mtp.isChecked())){
+    Toast.makeText(this,"12B 실험 모드에서는 512토큰과 MTP 끄기를 사용하세요.",Toast.LENGTH_LONG).show();
+    return;
+   }
    note="";Server.status="시작 요청 중";
    android.content.SharedPreferences.Editor settings=getPreferences(0).edit()
     .putInt("ctx",preset).putBoolean("mtp",mtp.isChecked()).putBoolean("lan",lan.isChecked());
@@ -113,6 +117,7 @@ public class Main extends Activity {
   for(Models m:Models.values()){
    int j=m.ordinal();
    TextView link=label(m.title()+"   ↗",22,Color.WHITE);
+   if(m==Models.B12)link.setText(m.title()+" · 실험용 ↗");
    link.setTextIsSelectable(false);
    link.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(m.card()))));
    info[j]=label("",14,0xffbed0d8);
@@ -200,7 +205,9 @@ public class Main extends Activity {
   if(Transfer.current==m){Transfer.pause();return;}
   if(Server.active||copying||Transfer.current!=null)return;
   if(m.installed(this)){
-   m.select(this);note="";Transfer.status="";Server.status="시작 대기";Server.timing="";
+   m.select(this);
+   if(m==Models.B12){ctx.setSelection(lengths.length);customContext.setText("512");mtp.setChecked(false);}
+   note="";Transfer.status="";Server.status="시작 대기";Server.timing="";
    showManager(false);update();return;
   }
   if(!Transfer.wifi(this)){Transfer.status="Wi-Fi 연결 후 다시 시도하세요.";return;}
@@ -271,12 +278,16 @@ public class Main extends Activity {
     long total=0;
     try(InputStream in=getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(tmp)){
      byte[] buf=new byte[1048576];int n;
-     while((n=in.read(buf))!=-1){total+=n;if(total>Models.E4B.bytes)throw new IOException("모델 크기가 다릅니다");out.write(buf,0,n);note="복사 중  "+total/1000000+" MB";}
+     while((n=in.read(buf))!=-1){total+=n;if(total>Models.B12.bytes)throw new IOException("모델 크기가 다릅니다");out.write(buf,0,n);note="복사 중  "+total/1000000+" MB";}
     }
-    Models m=total==Models.E2B.bytes?Models.E2B:Models.E4B;
+    Models m=null;
+    for(Models candidate:Models.values())if(candidate.bytes==total)m=candidate;
+    if(m==null)throw new IOException("지원 모델과 파일 크기가 일치하지 않습니다.");
     note="SHA-256 검증 중";Transfer.verify(tmp,m,false);
     if(!m.installed(this)&&!tmp.renameTo(m.target(this)))throw new IOException("저장 실패");
-    m.select(this);note=m.title()+" 준비 완료";
+    Models imported=m;
+    runOnUiThread(()->{imported.select(this);if(imported==Models.B12){ctx.setSelection(lengths.length);customContext.setText("512");mtp.setChecked(false);}});
+    note=m.title()+" 준비 완료";
    }catch(Exception ex){note=ex.getMessage();}finally{tmp.delete();Transfer.status=note;copying=false;}
   }).start();
  }
