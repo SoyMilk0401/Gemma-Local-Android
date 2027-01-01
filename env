@@ -1,0 +1,5 @@
+D="$PWD/sdk$PREFIX"
+export LD_LIBRARY_PATH="$D/lib:$PREFIX/lib"
+export JAVA_HOME="$D/lib/jvm/java-21-openjdk"
+export PATH="$JAVA_HOME/bin:$D/bin:$PATH"
+export JAVA_TOOL_OPTIONS="-Xmx384m -XX:ActiveProcessorCount=2"
