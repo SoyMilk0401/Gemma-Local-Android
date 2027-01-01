@@ -7,17 +7,22 @@ import android.os.*;
 import android.view.*;
 import android.widget.*;
 import java.io.*;
-import java.security.*;
+
 public class Main extends Activity {
  static volatile boolean copying;
  static volatile String note="";
  LinearLayout box;
- TextView state,detail,addr;
+ TextView state,detail,addr,title,progressText;
+ ProgressBar progress;
+ LinearLayout home,manager;
+ ScrollView scroll;
+ Button manage;
+ Button[] actions=new Button[2],erase=new Button[2];
+ TextView[] info=new TextView[2];
  Switch lan,mtp,screen;
  Spinner ctx;
  Button start,pick,chat;
  Handler h=new Handler(Looper.getMainLooper());
- static File model(Context c){File f=new File(c.getFilesDir(),"gem.litertlm");if(f.isFile())return f;return new File(c.getExternalFilesDir(null),"gem.litertlm");}
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  <T extends View>T add(T v,int height){
   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,height<0?-2:dp(height));p.topMargin=dp(8);box.addView(v,p);return v;
@@ -33,10 +38,13 @@ public class Main extends Activity {
  }
  public void onCreate(Bundle saved){
   super.onCreate(saved);
-  ScrollView sv=new ScrollView(this);sv.setBackgroundColor(0xff101b20);box=new LinearLayout(this);box.setOrientation(1);sv.addView(box);
+  ScrollView sv=scroll=new ScrollView(this);sv.setBackgroundColor(0xff101b20);box=new LinearLayout(this);box.setOrientation(1);sv.addView(box);
   sv.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(22)+b.left,b.top+dp(16),dp(22)+b.right,b.bottom+dp(24));return i;});setContentView(sv);
   label("GEMMA   /   LOCAL     •     GPU",13,0xff91e8ce);
-  label("Gemma 4 E4B",32,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
+  title=label("",30,Color.WHITE);title.setTypeface(Typeface.DEFAULT_BOLD);
+  manage=button("모델 관리   ·   Hugging Face",v->showManager(true));
+  LinearLayout root=box;
+  home=add(new LinearLayout(this),-1);home.setOrientation(1);box=home;
   state=label("",18,0xff91e8ce);detail=label("",14,0xffbed0d8);addr=label("",16,Color.WHITE);
   start=button("서버 시작",v->{
    if(Server.active){stopService(new Intent(this,Server.class));return;}
@@ -50,37 +58,96 @@ public class Main extends Activity {
   mtp=toggle("MTP 가속",getPreferences(0).getBoolean("mtp",true));lan=toggle("같은 Wi-Fi에서 접속 허용",getPreferences(0).getBoolean("lan",true));
   label("인증 없는 HTTP 서버입니다. 신뢰하는 Wi-Fi에서만 공유하세요.",13,0xffe9c999);
   screen=toggle("이 화면을 켜진 상태로 유지",false);screen.setOnCheckedChangeListener((v,b)->box.setKeepScreenOn(b));
-  pick=button("모델 파일 가져오기",v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1));
-  label("Gemma 4 E4B  ·  gem.litertlm  ·  3.25 GiB\nAPI 모델 ID   local    /    최대 출력 2,048토큰\n메모리 부족 시 서버가 자동으로 중지됩니다.",14,0xffbed0d8);
+  label("API 모델 ID   local    /    최대 출력 2,048토큰\n메모리 부족 시 서버가 자동으로 중지됩니다.",14,0xffbed0d8);
+  box=root;
+  manager=add(new LinearLayout(this),-1);manager.setOrientation(1);box=manager;
+  label("Hugging Face   /   litert-community",16,0xff91e8ce);
+  label("Wi-Fi 전용  ·  다운로드 후 SHA-256 확인\n모델명을 누르면 원본 페이지가 열립니다.",14,0xffbed0d8);
+  progressText=label("",15,0xffe9c999);
+  progress=add(new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal),10);
+  for(Models m:Models.values()){
+   int j=m.ordinal();
+   TextView link=label(m.title()+"   ↗",22,Color.WHITE);
+   link.setTextIsSelectable(false);
+   link.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(m.card()))));
+   info[j]=label("",14,0xffbed0d8);
+   actions[j]=button("",v->action(m));
+   erase[j]=button("임시 파일 삭제",v->{
+    if(Transfer.current==null && !copying)
+     Transfer.status=m.partial(this).delete()?"임시 파일 삭제됨":"삭제 실패";
+   });
+  }
+  pick=button("기기에서 모델 가져오기",v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1));
+  button("서버 화면으로 돌아가기",v->showManager(false));
+  box=root;
+  showManager(Transfer.current!=null || copying || !Models.selected(this).installed(this) || (saved!=null && saved.getBoolean("manager")));
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},2);
  }
  static int[] lengths={16384,20480,24000,25000};
- Runnable refresh=new Runnable(){public void run(){
-  boolean busy=Server.active||copying,exists=model(Main.this).length()==3486040064L;
-  state.setText(!note.isEmpty()?note:exists?Server.status:"모델 파일을 가져오세요");
+ void showManager(boolean show){
+  manager.setVisibility(show?View.VISIBLE:View.GONE);
+  home.setVisibility(show?View.GONE:View.VISIBLE);
+  manage.setText(show?"←  서버 화면":"모델 관리   ·   Hugging Face");
+  manage.setOnClickListener(v->showManager(!show));
+  scroll.scrollTo(0,0);
+ }
+ protected void onSaveInstanceState(Bundle b){
+  super.onSaveInstanceState(b);b.putBoolean("manager",manager.getVisibility()==View.VISIBLE);
+ }
+ public void onBackPressed(){
+  if(manager.getVisibility()==View.VISIBLE)showManager(false);else super.onBackPressed();
+ }
+ void action(Models m){
+  if(Transfer.current==m){Transfer.pause();return;}
+  if(Server.active||copying||Transfer.current!=null)return;
+  if(m.installed(this)){
+   m.select(this);note="";Transfer.status="";Server.status="시작 대기";Server.timing="";
+   showManager(false);update();return;
+  }
+  if(!Transfer.wifi(this)){Transfer.status="Wi-Fi 연결 후 다시 시도하세요.";return;}
+  Transfer.start(this,m);update();
+ }
+ void update(){
+  Models selected=Models.selected(this);
+  boolean busy=Server.active||copying||Transfer.current!=null,exists=selected.installed(this);
+  title.setText(selected.title());
+  state.setText(Transfer.current!=null?Transfer.status:!note.isEmpty()?note:exists?Server.status:"모델 관리에서 모델을 받으세요");
   detail.setText("가용 RAM   "+Server.ram()+" MiB     "+Server.timing);
   addr.setText(Server.ready?"http://127.0.0.1:8080/v1\n"+Server.address:"");
-  start.setText(Server.active?"서버 중지":"서버 시작");start.setEnabled(!copying&&exists);chat.setEnabled(Server.ready);
+  start.setText(Server.active?"서버 중지":"서버 시작");start.setEnabled(!copying&&Transfer.current==null&&exists);chat.setEnabled(Server.ready);
   pick.setEnabled(!busy);ctx.setEnabled(!busy);lan.setEnabled(!busy);mtp.setEnabled(!busy);
-  h.postDelayed(this,1000);
- }};
+  progressText.setText(Server.active?"모델을 변경하려면 서버를 먼저 중지하세요.":copying?note:Transfer.status);
+  progress.setVisibility(Transfer.current!=null?View.VISIBLE:View.GONE);
+  progress.setProgress(Transfer.percent);
+  for(Models m:Models.values()){
+   int j=m.ordinal();boolean installed=m.installed(this),running=Transfer.current==m;
+   long partial=m.partial(this).length();
+   info[j].setText(m.size()+"  ·  "+(installed?(selected==m?"사용 중":"설치됨"):partial>0?"저장됨 "+partial*100/m.bytes+"%":"미설치"));
+   actions[j].setText(running?(Transfer.cancelled?"중단 중…":"일시정지"):installed?(selected==m?"선택됨":"이 모델 사용"):partial>0?"이어받기":"다운로드  ·  "+m.size());
+   actions[j].setEnabled(running?!Transfer.cancelled:!busy&&!(installed&&selected==m));
+   erase[j].setVisibility(partial>0&&!busy?View.VISIBLE:View.GONE);
+  }
+ }
+ Runnable refresh=new Runnable(){public void run(){update();h.postDelayed(this,600);}};
  protected void onResume(){super.onResume();h.post(refresh);}
  protected void onPause(){h.removeCallbacks(refresh);super.onPause();}
  protected void onActivityResult(int req,int res,Intent data){
   super.onActivityResult(req,res,data);if(res!=RESULT_OK||req!=1||copying||Server.active)return;
-  copying=true;Uri uri=data.getData();
+  if(Transfer.current!=null)return;
+  copying=true;Uri uri=data.getData();Transfer.status="";
   new Thread(()->{
    File tmp=new File(getFilesDir(),"import.tmp");
    try{
-    MessageDigest md=MessageDigest.getInstance("SHA-256");
+    long total=0;
     try(InputStream in=getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(tmp)){
-     byte[] buf=new byte[1048576];long total=0;int n;
-     while((n=in.read(buf))!=-1){total+=n;if(total>3486040064L)throw new IOException("모델 크기가 다릅니다");md.update(buf,0,n);out.write(buf,0,n);note="모델 복사 중  "+(total*100/3486040064L)+"%";}
+     byte[] buf=new byte[1048576];int n;
+     while((n=in.read(buf))!=-1){total+=n;if(total>Models.E4B.bytes)throw new IOException("모델 크기가 다릅니다");out.write(buf,0,n);note="복사 중  "+total/1000000+" MB";}
     }
-    if(!String.format("%064x",new java.math.BigInteger(1,md.digest())).equals("5fe10535721076d52470ace26f54952b1648fbbaf5e56f707e5432a74dc5bd1d"))throw new IOException("기존 gem.litertlm과 일치하지 않습니다");
-    if(!tmp.renameTo(new File(getFilesDir(),"gem.litertlm")))throw new IOException("저장 실패");
-    note="모델 준비 완료";
-   }catch(Exception ex){note=ex.toString();}finally{tmp.delete();copying=false;}
+    Models m=total==Models.E2B.bytes?Models.E2B:Models.E4B;
+    note="SHA-256 검증 중";Transfer.verify(tmp,m,false);
+    if(!m.installed(this)&&!tmp.renameTo(m.target(this)))throw new IOException("저장 실패");
+    m.select(this);note=m.title()+" 준비 완료";
+   }catch(Exception ex){note=ex.getMessage();}finally{tmp.delete();Transfer.status=note;copying=false;}
   }).start();
  }
 }

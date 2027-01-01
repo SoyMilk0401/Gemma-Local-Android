@@ -53,7 +53,7 @@ public class Server extends Service {
      bind("127.0.0.1",32);
      if(i.getBooleanExtra("lan",true))wifi();
      System.loadLibrary("litert-lm");System.loadLibrary("bridge");
-     load(Main.model(this).getAbsolutePath(),getCacheDir().getAbsolutePath(),ctx,mtp);
+     load(Models.selected(this).file(this).getAbsolutePath(),getCacheDir().getAbsolutePath(),ctx,mtp);
      infer(new byte[][]{null,null,null,"{\"role\":\"user\",\"content\":\"안녕\"}".getBytes(UTF_8)},1,0,null);
      if(stopping)return;
      status="실행 중   ·   "+ctx+"   ·   MTP "+(mtp?"ON":"OFF");ready=true;
@@ -121,12 +121,12 @@ public class Server extends Service {
    String host=hdr.get("Host");
    if(!(ip+":8080").equals(host)&&!(ip.equals("127.0.0.1")&&"localhost:8080".equals(host))||hdr.containsKey("Origin")&&!("http://"+host).equals(hdr.get("Origin"))){json(403,"{}");return;}
    String path=lines[0].split(" ")[1];
-   if(path.equals("/health")){json(ready?200:503,obj("status",ready?"ok":"loading","engine","LiteRT-LM GPU","context",ctx,"mtp",mtp));return;}
+   if(path.equals("/health")){json(ready?200:503,obj("status",ready?"ok":"loading","engine","LiteRT-LM GPU","model",Models.selected(Server.this).title(),"context",ctx,"mtp",mtp));return;}
    if(!ready){json(503,"{}");return;}
    if(path.equals("/v1/models")){json(200,obj("object","list","data",new JSONArray().put(obj("id","local","object","model","owned_by","local"))));return;}
    if(path.equals("/")){
     try(BufferedReader r=new BufferedReader(new InputStreamReader(getAssets().open("chat.html"),UTF_8))){
-     StringBuilder page=new StringBuilder();String line;while((line=r.readLine())!=null)page.append(line).append('\n');reply(200,"text/html",page.toString());
+     StringBuilder page=new StringBuilder();String line;while((line=r.readLine())!=null)page.append(line).append('\n');reply(200,"text/html",page.toString().replace("Gemma 4 E4B",Models.selected(Server.this).title()));
     }return;
    }
    if(!lines[0].startsWith("POST /v1/chat/completions ")){json(404,"{}");return;}

@@ -1,5 +1,11 @@
 # 변경 이력
 
+## v1.1.0
+
+- Hugging Face에서 Gemma 4 E2B와 E4B를 Wi-Fi로 직접 다운로드
+- 백그라운드 전송, 진행률, 일시정지, 이어받기 및 SHA-256 검증
+- 기존 E4B 유지, 설치 모델 선택과 기기 파일 가져오기, 웹 채팅과 /health에 선택 모델 표시
+
 ## v1.0.0
 
 - Android 앱에서 LiteRT-LM GPU 추론과 MTP 설정 지원
