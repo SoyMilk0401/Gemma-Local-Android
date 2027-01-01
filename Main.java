@@ -169,14 +169,14 @@ public class Main extends Activity {
   TextView log=new TextView(this);
   log.setTypeface(Typeface.MONOSPACE);log.setTextIsSelectable(true);log.setTextSize(12);
   history.addView(log);
-  content.addView(history,new LinearLayout.LayoutParams(-1,dp(280)));
+  content.addView(history,new LinearLayout.LayoutParams(-1,dp(210)));
   AlertDialog dialog=new AlertDialog.Builder(this).setTitle("서빙 모니터")
    .setView(content).setNeutralButton("로그 복사",(d,w)->getSystemService(android.content.ClipboardManager.class)
     .setPrimaryClip(ClipData.newPlainText("Gemma Local",ServingLog.recent(this))))
    .setPositiveButton("닫기",null).create();
   Runnable tick=new Runnable(){public void run(){
    if(!dialog.isShowing())return;
-   metrics.setText(Server.status+"\n"+ServingLog.summary()+"\n");
+   metrics.setText(Server.status+"\n"+ServingLog.summary()+"\n"+ServingLog.resources(Main.this)+"\n\n"+ServingLog.requestMetrics+"\n");
    String recent=ServingLog.recent(Main.this);
    if(!recent.contentEquals(log.getText())){
     log.setText(recent);

@@ -21,6 +21,7 @@ JNIEXPORT void JNICALL Java_kr_local_gemma_Server_load(JNIEnv *e,jclass cls,jstr
  C(speculative_decoding_config_create(&d))
  C(speculative_decoding_config_set_mode(d,mtp?1:0))
  C(engine_settings_set_speculative_decoding_config(s,d))
+ C(engine_settings_enable_benchmark(s))
  C(engine_create(s,&engine))
 out:
  if(s)litert_lm_engine_settings_delete(s);
@@ -30,11 +31,13 @@ out:
 JNIEXPORT void JNICALL Java_kr_local_gemma_Server_unload(JNIEnv *e,jclass cls){
  if(engine)litert_lm_engine_delete(engine);engine=NULL;
 }
-typedef struct {JavaVM *vm;jobject sink;jmethodID method;char *err;} Stream;
+typedef struct {JavaVM *vm;jobject sink;jmethodID method;char *err,*stats;} Stream;
 static void sendpart(void *p,const LiteRtLmStreamChunk *chunk){
  Stream *s=p;bool final=false;const char *text=NULL;
  litert_lm_stream_chunk_is_final(chunk,&final);
- if(final){litert_lm_stream_chunk_get_error(chunk,&text);if(text&&*text)s->err=strdup(text);return;}
+ if(final){litert_lm_stream_chunk_get_error(chunk,&text);if(text&&*text)s->err=strdup(text);
+  if(!s->err&&!litert_lm_stream_chunk_get_executor_stats_json(chunk,&text)&&text)s->stats=strdup(text);
+  return;}
  litert_lm_stream_chunk_get_text(chunk,&text);if(!text)return;
  JNIEnv *env;int attach=(*s->vm)->GetEnv(s->vm,(void**)&env,JNI_VERSION_1_6)!=JNI_OK;
  if(attach&&(*s->vm)->AttachCurrentThread(s->vm,&env,NULL))return;
@@ -44,7 +47,7 @@ static void sendpart(void *p,const LiteRtLmStreamChunk *chunk){
  (*env)->DeleteLocalRef(env,b);
  if(attach)(*s->vm)->DetachCurrentThread(s->vm);
 }
-JNIEXPORT jbyteArray JNICALL Java_kr_local_gemma_Server_infer(JNIEnv *e,jclass cls,jobjectArray parts,jint max,jfloat temp,jint top_k,jfloat top_p,jboolean seeded,jint seed,jobject sink){
+JNIEXPORT jbyteArray JNICALL Java_kr_local_gemma_Server_infer(JNIEnv *e,jclass cls,jobjectArray parts,jint max,jfloat temp,jint top_k,jfloat top_p,jboolean seeded,jint seed,jdoubleArray measurements,jobject sink){
  LiteRtLmConversationConfig *cfg=NULL;LiteRtLmSessionConfig *sc=NULL;LiteRtLmConversation *conv=NULL;
  LiteRtLmSamplerParams *sp=NULL;LiteRtLmJsonResponse *r=NULL;
  char *a[4]={0};jbyteArray ret=NULL;const char *text=NULL;Stream st={0};
@@ -78,16 +81,32 @@ JNIEXPORT jbyteArray JNICALL Java_kr_local_gemma_Server_infer(JNIEnv *e,jclass c
   C(conversation_send_message_stream(conv,a[3],NULL,NULL,sendpart,&st))
   C(conversation_wait_until_done(conv))
   if(st.err)fail(e,st.err);
+  else if(st.stats)ret=bytes(e,st.stats);
  }else{
   C(conversation_send_message(conv,a[3],NULL,NULL,&r))
   C(json_response_get_string(r,&text))
   ret=bytes(e,text);
  }
+ if(measurements&&!(*e)->ExceptionCheck(e)){
+  LiteRtLmBenchmarkInfo *b=NULL;
+  if(!litert_lm_conversation_get_benchmark_info(conv,&b)&&b){
+   jdouble v[5]={-1,-1,-1,-1,-1};
+   size_t count;
+   if(!litert_lm_benchmark_info_get_prefill_token_count_at(b,0,&count))v[0]=count;
+   if(!litert_lm_benchmark_info_get_decode_token_count_at(b,0,&count))v[1]=count;
+   litert_lm_benchmark_info_get_prefill_tokens_per_sec_at(b,0,&v[2]);
+   litert_lm_benchmark_info_get_decode_tokens_per_sec_at(b,0,&v[3]);
+   litert_lm_benchmark_info_get_time_to_first_token(b,&v[4]);
+   (*e)->SetDoubleArrayRegion(e,measurements,0,5,v);
+   litert_lm_benchmark_info_delete(b);
+  }
+ }
+
 out:
  if(r)litert_lm_json_response_delete(r);
  if(conv)litert_lm_conversation_delete(conv);
  if(st.sink)(*e)->DeleteGlobalRef(e,st.sink);
- free(st.err);
+ free(st.err);free(st.stats);
  if(cfg)litert_lm_conversation_config_delete(cfg);
  if(sc)litert_lm_session_config_delete(sc);
  if(sp)litert_lm_sampler_params_delete(sp);

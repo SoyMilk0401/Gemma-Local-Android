@@ -14,7 +14,7 @@ public class Server extends Service {
  static volatile String status="시작 대기",address="",timing="";
  static native void load(String path,String cache,int ctx,boolean mtp);
  static native void unload();
- static native byte[] infer(byte[][] input,int max,float temp,int topK,float topP,boolean seeded,int seed,Client sink);
+ static native byte[] infer(byte[][] input,int max,float temp,int topK,float topP,boolean seeded,int seed,double[] measurements,Client sink);
  static long ram(){
   try(BufferedReader r=new BufferedReader(new FileReader("/proc/meminfo"))){
    String l;while((l=r.readLine())!=null)if(l.startsWith("MemAvailable:"))return Long.parseLong(l.split("\\s+")[1])/1024;
@@ -80,7 +80,7 @@ public class Server extends Service {
      if(i.getBooleanExtra("lan",true))wifi();
      System.loadLibrary("litert-lm");System.loadLibrary("bridge");
      load(Models.selected(this).file(this).getAbsolutePath(),getCacheDir().getAbsolutePath(),ctx,mtp);
-     infer(new byte[][]{null,null,null,"{\"role\":\"user\",\"content\":\"안녕\"}".getBytes(UTF_8)},1,0,40,1,false,0,null);
+     infer(new byte[][]{null,null,null,"{\"role\":\"user\",\"content\":\"안녕\"}".getBytes(UTF_8)},1,0,40,1,false,0,null,null);
      if(stopping)return;
      status="실행 중   ·   "+ctx+"   ·   MTP "+(mtp?"ON":"OFF");ready=true;
      ServingLog.record(this,"READY");
@@ -175,15 +175,20 @@ public class Server extends Service {
     boolean ok=false;
     ServingLog.begin();
     try {
-    byte[] ret=infer(a,options.max,options.temperature,options.topK,options.topP,options.seed!=null,options.seed==null?0:options.seed,stream&&a[1]==null?this:null);
+    boolean live=stream&&a[1]==null;
+    double[] measurements={-1,-1,-1,-1,-1};
+    byte[] ret=infer(a,options.max,options.temperature,options.topK,options.topP,options.seed!=null,options.seed==null?0:options.seed,measurements,live?this:null);
+    String metrics=ServingLog.metrics(measurements,ctx,mtp,ret,live);
     timing=String.format(Locale.US,"최근 응답 %.2f초",(System.nanoTime()-begin)/1e9);
     String reason="stop";
-    if(ret!=null){
+    if(ret!=null&&!live){
      JSONObject msg=normalize(ret);if(msg.has("tool_calls"))reason="tool_calls";
      if(stream)event(response(msg,JSONObject.NULL));else json(200,response(msg,reason));
     }
     if(stream){event(response(new JSONObject(),reason));write("data: [DONE]\n\n");}
     ok=true;
+    ServingLog.requestMetrics=metrics;
+    ServingLog.record(Server.this,metrics.replace('\n',' '));
     } finally {
      long ms=(System.nanoTime()-begin)/1000000;
      ServingLog.finish(ok,ms);
