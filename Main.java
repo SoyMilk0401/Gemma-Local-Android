@@ -53,6 +53,7 @@ public class Main extends Activity {
    startForegroundService(new Intent(this,Server.class).putExtra("ctx",lengths[ctx.getSelectedItemPosition()]).putExtra("lan",lan.isChecked()).putExtra("mtp",mtp.isChecked()));
   });
   chat=button("웹 채팅 열기",v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("http://127.0.0.1:8080/"))));
+  button("서빙 모니터 및 로그",v->showMonitor());
   label("컨텍스트 길이  ·  입력 + 출력",14,0xffbed0d8);
   ctx=add(new Spinner(this),48);ctx.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"16,384","20,480","24,000","25,000  (실험용)"}));ctx.setSelection(getPreferences(0).getInt("ctx",2));
   mtp=toggle("MTP 가속",getPreferences(0).getBoolean("mtp",true));lan=toggle("같은 Wi-Fi에서 접속 허용",getPreferences(0).getBoolean("lan",true));
@@ -84,6 +85,33 @@ public class Main extends Activity {
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},2);
  }
  static int[] lengths={16384,20480,24000,25000};
+ void showMonitor(){
+  LinearLayout content=new LinearLayout(this);
+  content.setOrientation(1);content.setPadding(dp(18),dp(12),dp(18),dp(12));
+  TextView metrics=new TextView(this);
+  content.addView(metrics);
+  ScrollView history=new ScrollView(this);
+  TextView log=new TextView(this);
+  log.setTypeface(Typeface.MONOSPACE);log.setTextIsSelectable(true);log.setTextSize(12);
+  history.addView(log);
+  content.addView(history,new LinearLayout.LayoutParams(-1,dp(280)));
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("서빙 모니터")
+   .setView(content).setNeutralButton("로그 복사",(d,w)->getSystemService(android.content.ClipboardManager.class)
+    .setPrimaryClip(ClipData.newPlainText("Gemma Local",ServingLog.recent(this))))
+   .setPositiveButton("닫기",null).create();
+  Runnable tick=new Runnable(){public void run(){
+   if(!dialog.isShowing())return;
+   metrics.setText(Server.status+"\n"+ServingLog.summary()+"\n");
+   String recent=ServingLog.recent(Main.this);
+   if(!recent.contentEquals(log.getText())){
+    log.setText(recent);
+    history.post(()->history.fullScroll(View.FOCUS_DOWN));
+   }
+   h.postDelayed(this,1000);
+  }};
+  dialog.setOnDismissListener(d->h.removeCallbacks(tick));
+  dialog.show();tick.run();
+ }
  void showManager(boolean show){
   manager.setVisibility(show?View.VISIBLE:View.GONE);
   home.setVisibility(show?View.GONE:View.VISIBLE);

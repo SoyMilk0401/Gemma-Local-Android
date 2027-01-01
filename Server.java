@@ -27,17 +27,20 @@ public class Server extends Service {
  public IBinder onBind(Intent i){return null;}
  public int onStartCommand(Intent i,int flags,int id){
   if(active){stopSelf();return START_NOT_STICKY;}
+  ServingLog.reset();
   active=true;status="GPU 모델 로딩 중";timing="";address="";
   NotificationManager nm=getSystemService(NotificationManager.class);
   nm.createNotificationChannel(new NotificationChannel("run","모델 서버",2));
   PendingIntent pi=PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE);
   startForeground(1,new Notification.Builder(this,"run").setContentTitle("Gemma Local").setContentText("GPU 서버 실행 중 • 탭하여 관리").setContentIntent(pi).setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true).build());
   ctx=i.getIntExtra("ctx",24000);mtp=i.getBooleanExtra("mtp",true);
+  ServingLog.record(this,"START "+Models.selected(this).title()+" ctx="+ctx+" mtp="+mtp);
   new Thread(()->{
    int low=0;
    while(!stopping){
     long m=ram();low=m>=0&&m<1400?low+1:0;
     if(m>=0&&(m<1200||low>=5)){
+     ServingLog.record(this,"LOW_MEMORY available="+m+" MiB");
      status="메모리 부족으로 중지";stopSelf();
      try{Thread.sleep(2500);}catch(Exception ignored){}
      if(active&&ram()<1400)android.os.Process.killProcess(android.os.Process.myPid());
@@ -57,14 +60,16 @@ public class Server extends Service {
      infer(new byte[][]{null,null,null,"{\"role\":\"user\",\"content\":\"안녕\"}".getBytes(UTF_8)},1,0,null);
      if(stopping)return;
      status="실행 중   ·   "+ctx+"   ·   MTP "+(mtp?"ON":"OFF");ready=true;
+     ServingLog.record(this,"READY");
     }
    }catch(Throwable e){error(e);stopSelf();}
   }).start();
   return START_NOT_STICKY;
  }
- void error(Throwable e){status="시작 실패  "+e;android.util.Log.e("GemmaLocal",status,e);}
+ void error(Throwable e){ServingLog.record(this,"START_FAILED "+e.getClass().getSimpleName());status="시작 실패  "+e;android.util.Log.e("GemmaLocal",status,e);}
  public void onDestroy(){
   stopping=true;ready=false;
+  ServingLog.record(this,"STOP");
   for(ServerSocket s:servers)try{s.close();}catch(Exception ignored){}
   workers.shutdownNow();
   new Thread(()->{synchronized(gate){
@@ -144,6 +149,9 @@ public class Server extends Service {
     if(!ready){json(503,"{}");return;}
     if(stream){streaming=true;reply(200,"text/event-stream","");}
     long begin=System.nanoTime();
+    boolean ok=false;
+    ServingLog.begin();
+    try {
     byte[] ret=infer(a,max,(float)req.optDouble("temperature",0),stream&&a[1]==null?this:null);
     timing=String.format(Locale.US,"최근 응답 %.2f초",(System.nanoTime()-begin)/1e9);
     String reason="stop";
@@ -152,6 +160,12 @@ public class Server extends Service {
      if(stream)event(response(msg,JSONObject.NULL));else json(200,response(msg,reason));
     }
     if(stream){event(response(new JSONObject(),reason));write("data: [DONE]\n\n");}
+    ok=true;
+    } finally {
+     long ms=(System.nanoTime()-begin)/1000000;
+     ServingLog.finish(ok,ms);
+     ServingLog.record(Server.this,(ok?"REQUEST_OK":"REQUEST_FAILED")+" "+ms+" ms stream="+stream+" tools="+(tools!=null&&tools.length()>0));
+    }
    }
   }
   JSONObject normalize(byte[] raw)throws Exception{
