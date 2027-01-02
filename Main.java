@@ -19,6 +19,12 @@ public class Main extends Activity {
   Button manage, sampling;
   Button[] actions = new Button[Models.values().length], erase = new Button[Models.values().length];
   TextView[] info = new TextView[Models.values().length];
+  private enum Filter { INSTALLED, GEMMA, QWEN }
+  private Filter filter = Filter.INSTALLED;
+  private final Button[] filters = new Button[Filter.values().length];
+  private final LinearLayout[] rows = new LinearLayout[Models.values().length];
+  private final java.util.Map<String, LinearLayout> groups = new java.util.LinkedHashMap<>();
+  private TextView empty;
   Switch lan, mtp, screen;
   Spinner ctx;
   EditText customContext;
@@ -111,6 +117,12 @@ public class Main extends Activity {
     LinearLayout root = box;
     buildHome();
     box = root;
+    if (saved != null && saved.containsKey("filter"))
+      filter = Filter.valueOf(saved.getString("filter"));
+    else if (Transfer.current != null)
+      filter = Transfer.current.qwen() ? Filter.QWEN : Filter.GEMMA;
+    else if (!Models.selected(this).installed(this))
+      filter = Filter.GEMMA;
     buildManager();
     box = root;
 
@@ -230,20 +242,53 @@ public class Main extends Activity {
     manager = add(new LinearLayout(this), -1);
     manager.setOrientation(1);
     box = manager;
-    label("Hugging Face   /   litert-community", 16, 0xff91e8ce);
-    label("Wi-Fi 전용  ·  다운로드 후 SHA-256 확인\n모델명을 누르면 원본 페이지가 열립니다.", 14,
-        0xffbed0d8);
+    LinearLayout tabs = add(new LinearLayout(this), -1);
+    String[] labels = {"설치됨", "Gemma 4", "Qwen3.5"};
+    for (Filter item : Filter.values()) {
+      Button tab = new Button(this);
+      tab.setText(labels[item.ordinal()]);
+      tab.setAllCaps(false);
+      tab.setTextSize(14);
+      tab.setPadding(dp(2), dp(8), dp(2), dp(8));
+      tab.setMinHeight(dp(48));
+      LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+      if (item.ordinal() > 0) params.setMarginStart(dp(5));
+      tabs.addView(tab, params);
+      filters[item.ordinal()] = tab;
+      tab.setOnClickListener(v -> {
+        filter = item;
+        highlightFilter();
+        update();
+        scroll.scrollTo(0, 0);
+      });
+    }
+    highlightFilter();
     progressText = label("", 15, 0xffe9c999);
     progress = add(new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal), 10);
+    empty = label("설치된 모델이 없습니다. Gemma 4 또는 Qwen3.5에서 모델을 선택하세요.", 15, 0xffbed0d8);
     for (Models m : Models.values()) {
       int j = m.ordinal();
-      panel(manager);
-      TextView link = label(m.title() + "   ↗", 19, Color.WHITE);
-      if (m == Models.B12 || (m.qwen() && !m.cpu() && m != Models.Q2_MTP))
-        link.setText(m.title() + " · 실험용 ↗");
-      link.setTextIsSelectable(false);
-      link.setOnClickListener(
-          v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(m.card()))));
+      String family = groupName(m);
+      LinearLayout group = groups.get(family);
+      if (group == null) {
+        panel(manager);
+        group = box;
+        groups.put(family, group);
+        TextView link = label(family + "  ↗", 19, Color.WHITE);
+        link.setTypeface(Typeface.DEFAULT_BOLD);
+        link.setTextIsSelectable(false);
+        link.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(m.card()))));
+      }
+      box = group;
+      rows[j] = add(new LinearLayout(this), -1);
+      rows[j].setOrientation(LinearLayout.VERTICAL);
+      box = rows[j];
+      boolean experimental = m == Models.B12 || (m.qwen() && !m.cpu());
+      String variant = m.backend() + (m == Models.Q2_MTP ? " + MTP" :
+          m == Models.Q2_CPU ? " · INT8" : m == Models.Q4_CPU ? " · 혼합 INT4" :
+          !m.qwen() && m != Models.B12 ? " · MTP 지원" : "");
+      label(variant + (experimental ? "   ·   실험용" : ""), 15,
+          experimental ? 0xfff4ca8c : 0xff91e8ce);
       info[j] = label("", 14, 0xffbed0d8);
       actions[j] = button("", v -> action(m));
       erase[j] = button("임시 파일 삭제", v -> {
@@ -252,6 +297,7 @@ public class Main extends Activity {
       });
     }
     box = manager;
+    label("모델명을 누르면 Hugging Face에서 원본을 볼 수 있습니다. 다운로드는 Wi-Fi에서만 진행됩니다.", 14, 0xffbed0d8);
     pick = button("기기에서 모델 가져오기",
         v
         -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -259,6 +305,17 @@ public class Main extends Activity {
                                       .setType("*/*"),
             1));
     button("서버 화면으로 돌아가기", v -> showManager(false));
+  }
+  private String groupName(Models model) {
+    return model.qwen() ? "Qwen3.5 " + model.qwenSize : model.title();
+  }
+  private void highlightFilter() {
+    for (Filter item : Filter.values()) {
+      Button tab = filters[item.ordinal()];
+      boolean chosen = item == filter;
+      tab.setSelected(chosen);
+      style(tab, chosen ? 0xff79e5ca : 0xff213345, chosen ? 0xff092821 : 0xffd2dfed);
+    }
   }
   static int[] lengths = {16384, 20480, 24000, 25000};
   void showManager(boolean show) {
@@ -270,6 +327,7 @@ public class Main extends Activity {
   }
   protected void onSaveInstanceState(Bundle b) {
     super.onSaveInstanceState(b);
+    b.putString("filter", filter.name());
     b.putBoolean("manager", manager.getVisibility() == View.VISIBLE);
   }
   public void onBackPressed() {
@@ -347,23 +405,31 @@ public class Main extends Activity {
     progressText.setText(Server.active ? "모델을 변경하려면 서버를 먼저 중지하세요."
             : copying                  ? note
                                        : Transfer.status);
+    progressText.setVisibility(progressText.length() == 0 ? View.GONE : View.VISIBLE);
+    java.util.Set<String> visible = new java.util.HashSet<>();
     progress.setVisibility(Transfer.current != null ? View.VISIBLE : View.GONE);
     progress.setProgress(Transfer.percent);
     for (Models m : Models.values()) {
       int j = m.ordinal();
       boolean installed = m.installed(this), running = Transfer.current == m;
+      boolean show = filter == Filter.INSTALLED ? installed : (filter == Filter.QWEN) == m.qwen();
+      rows[j].setVisibility(show ? View.VISIBLE : View.GONE);
+      if (show) visible.add(groupName(m));
       long partial = m.partial(this).length();
       info[j].setText(m.size() + "  ·  "
-          + (installed          ? (selected == m ? "사용 중" : "설치됨")
+          + (installed          ? (selected == m ? "선택됨" : "설치됨")
                   : partial > 0 ? "저장됨 " + partial * 100 / m.bytes + "%"
                                 : "미설치"));
       actions[j].setText(running ? (Transfer.cancelled ? "중단 중…" : "일시정지")
               : installed        ? (selected == m ? "선택됨" : "이 모델 사용")
               : partial > 0      ? "이어받기"
-                                 : "다운로드  ·  " + m.size());
+                                 : "다운로드");
       actions[j].setEnabled(running ? !Transfer.cancelled : !busy && !(installed && selected == m));
       erase[j].setVisibility(partial > 0 && !busy ? View.VISIBLE : View.GONE);
     }
+    for (java.util.Map.Entry<String, LinearLayout> group : groups.entrySet())
+      group.getValue().setVisibility(visible.contains(group.getKey()) ? View.VISIBLE : View.GONE);
+    empty.setVisibility(visible.isEmpty() ? View.VISIBLE : View.GONE);
   }
   Runnable refresh = new Runnable() {
     public void run() {
