@@ -34,21 +34,54 @@ public class Main extends Activity {
  TextView label(String s,int n,int color){
   TextView t=add(new TextView(this),-1);t.setText(s);t.setTextSize(n);t.setTextColor(color);t.setTextIsSelectable(true);return t;
  }
- Button button(String s,View.OnClickListener l){
-  Button b=add(new Button(this),52);b.setText(s);b.setAllCaps(false);b.setTextSize(16);b.setTextColor(0xff102321);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff94e7cc));b.setOnClickListener(l);return b;
+ android.graphics.drawable.GradientDrawable surface(int color,int radius){
+  android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+  bg.setColor(color);
+  bg.setCornerRadius(dp(radius));
+  return bg;
  }
- Switch toggle(String s,boolean on){
-  Switch v=add(new Switch(this),44);v.setText(s);v.setChecked(on);v.setTextSize(16);return v;
+ void panel(LinearLayout parent){
+  box=parent;
+  LinearLayout group=add(new LinearLayout(this),-1);
+  group.setOrientation(LinearLayout.VERTICAL);
+  group.setPadding(dp(16),dp(8),dp(16),dp(16));
+  group.setBackground(surface(0xff192532,18));
+  box=group;
+ }
+ void style(Button button,int background,int foreground){
+  android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();
+  states.addState(new int[]{-android.R.attr.state_enabled},surface(0xff263240,12));
+  states.addState(new int[]{},surface(background,12));
+  button.setBackgroundTintList(null);
+  button.setBackground(new android.graphics.drawable.RippleDrawable(
+   android.content.res.ColorStateList.valueOf(0x44ffffff),states,null));
+  button.setTextColor(new android.content.res.ColorStateList(
+   new int[][]{{-android.R.attr.state_enabled},{}},new int[]{0xffa8b5c4,foreground}));
+ }
+ Button button(String text,View.OnClickListener listener){
+  Button b=add(new Button(this),-1);
+  b.setMinHeight(dp(48));b.setPadding(dp(10),dp(10),dp(10),dp(10));
+  b.setText(text);b.setAllCaps(false);b.setTextSize(16);
+  style(b,0xff2a4053,0xffe1efff);
+  b.setOnClickListener(listener);
+  return b;
+ }
+ Switch toggle(String text,boolean enabled){
+  Switch v=add(new Switch(this),-1);
+  v.setMinHeight(dp(48));v.setSwitchPadding(dp(12));
+  v.setText(text);v.setChecked(enabled);v.setTextSize(16);
+  return v;
  }
  public void onCreate(Bundle saved){
   super.onCreate(saved);
-  ScrollView sv=scroll=new ScrollView(this);sv.setBackgroundColor(0xff101b20);box=new LinearLayout(this);box.setOrientation(1);sv.addView(box);
-  sv.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(22)+b.left,b.top+dp(16),dp(22)+b.right,b.bottom+dp(24));return i;});setContentView(sv);
-  label("GEMMA   /   LOCAL     •     GPU",13,0xff91e8ce);
-  title=label("",30,Color.WHITE);title.setTypeface(Typeface.DEFAULT_BOLD);
+  ScrollView sv=scroll=new ScrollView(this);sv.setBackgroundColor(0xff0c141e);box=new LinearLayout(this);box.setOrientation(1);sv.addView(box);
+  sv.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(16)+b.left,b.top+dp(16),dp(16)+b.right,b.bottom+dp(24));return i;});setContentView(sv);
+  label("Gemma Local    ·    LiteRT GPU",13,0xff91e8ce);
+  title=label("",26,Color.WHITE);title.setTypeface(Typeface.DEFAULT_BOLD);
   manage=button("모델 관리   ·   Hugging Face",v->showManager(true));
   LinearLayout root=box;
   home=add(new LinearLayout(this),-1);home.setOrientation(1);box=home;
+  panel(home);
   state=label("",18,0xff91e8ce);detail=label("",14,0xffbed0d8);addr=label("",16,Color.WHITE);
   start=button("서버 시작",v->{
    if(Server.active){stopService(new Intent(this,Server.class));return;}
@@ -80,9 +113,11 @@ public class Main extends Activity {
    settings.apply();
    startForegroundService(new Intent(this,Server.class).putExtra("sampling",getPreferences(0).getString("sampling","0,40,1,,512")).putExtra("ctx",context).putExtra("lan",lan.isChecked()).putExtra("mtp",selected.supportsMtp()&&mtp.isChecked()));
   });
+  style(start,0xff79e5ca,0xff092821);
   chat=button("웹 채팅 열기",v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("http://127.0.0.1:8080/"))));
   button("서빙 모니터 및 로그",v->showMonitor());
-  label("컨텍스트 길이  ·  입력 + 출력",14,0xffbed0d8);
+  panel(home);
+  label("컨텍스트 길이  ·  입력 + 출력",16,0xff91e8ce);
   ctx=add(new Spinner(this),48);
   ctx.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
    new String[]{"16,384","20,480","24,000","25,000  (실험용)","직접 입력"}));
@@ -102,7 +137,9 @@ public class Main extends Activity {
   ctx.setSelection(preferredContext);
   customContext.setVisibility(preferredContext==lengths.length?View.VISIBLE:View.GONE);
   sampling=button("생성 옵션",v->samplingDialog());
-  mtp=toggle("MTP 가속",getPreferences(0).getBoolean("mtp",true));lan=toggle("같은 Wi-Fi에서 접속 허용",getPreferences(0).getBoolean("lan",true));
+  mtp=toggle("MTP 가속",getPreferences(0).getBoolean("mtp",true));
+  panel(home);
+  lan=toggle("같은 Wi-Fi에서 접속 허용",getPreferences(0).getBoolean("lan",true));
   label("인증 없는 HTTP 서버입니다. 신뢰하는 Wi-Fi에서만 공유하세요.",13,0xffe9c999);
   configureModel(Models.selected(this),false);
   screen=toggle("이 화면을 켜진 상태로 유지",false);screen.setOnCheckedChangeListener((v,enabled)->{
@@ -113,6 +150,8 @@ public class Main extends Activity {
    }
    scheduleProtection();
   });
+  label("15초 동안 조작이 없으면 검은 화면으로 전환됩니다. 탭하면 해제됩니다.",14,0xffbed0d8);
+  box=home;
   label("API 모델 ID   local    /    최대 출력 2,048토큰\n메모리 부족 시 서버가 자동으로 중지됩니다.",14,0xffbed0d8);
   box=root;
   manager=add(new LinearLayout(this),-1);manager.setOrientation(1);box=manager;
@@ -122,7 +161,8 @@ public class Main extends Activity {
   progress=add(new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal),10);
   for(Models m:Models.values()){
    int j=m.ordinal();
-   TextView link=label(m.title()+"   ↗",22,Color.WHITE);
+   panel(manager);
+   TextView link=label(m.title()+"   ↗",19,Color.WHITE);
    if(m==Models.B12)link.setText(m.title()+" · 실험용 ↗");
    link.setTextIsSelectable(false);
    link.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(m.card()))));
@@ -133,6 +173,7 @@ public class Main extends Activity {
      Transfer.status=m.partial(this).delete()?"임시 파일 삭제됨":"삭제 실패";
    });
   }
+  box=manager;
   pick=button("기기에서 모델 가져오기",v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1));
   button("서버 화면으로 돌아가기",v->showManager(false));
   box=root;
@@ -169,24 +210,40 @@ public class Main extends Activity {
  void showMonitor(){
   LinearLayout content=new LinearLayout(this);
   content.setOrientation(1);content.setPadding(dp(18),dp(12),dp(18),dp(12));
+  content.setBackgroundColor(0xff101b27);
   TextView metrics=new TextView(this);
+  metrics.setTextSize(15);metrics.setTextColor(0xffeaf3ff);
+  metrics.setLineSpacing(dp(4),1);
+  TextView performance=new TextView(this);
+  performance.setTextSize(15);performance.setTextColor(0xff90efd4);
+  performance.setLineSpacing(dp(5),1);
+  performance.setPadding(dp(12),dp(12),dp(12),dp(12));
+  performance.setBackground(surface(0xff193439,12));
   content.addView(metrics);
+  content.addView(performance);
+  TextView heading=new TextView(this);
+  heading.setText("최근 로그");heading.setTextSize(16);
+  heading.setPadding(0,dp(16),0,dp(8));
+  content.addView(heading);
   ScrollView history=new ScrollView(this);
   TextView log=new TextView(this);
-  log.setTypeface(Typeface.MONOSPACE);log.setTextIsSelectable(true);log.setTextSize(12);
+  log.setTypeface(Typeface.MONOSPACE);log.setTextIsSelectable(true);log.setTextSize(13);log.setLineSpacing(dp(3),1);log.setTextColor(0xffc6d5e6);
   history.addView(log);
-  content.addView(history,new LinearLayout.LayoutParams(-1,dp(210)));
+  content.addView(history);
+  ScrollView pane=new ScrollView(this);
+  pane.addView(content);
   AlertDialog dialog=new AlertDialog.Builder(this).setTitle("서빙 모니터")
-   .setView(content).setNeutralButton("로그 복사",(d,w)->getSystemService(android.content.ClipboardManager.class)
+   .setView(pane).setNeutralButton("로그 복사",(d,w)->getSystemService(android.content.ClipboardManager.class)
     .setPrimaryClip(ClipData.newPlainText("Gemma Local",ServingLog.recent(this))))
    .setPositiveButton("닫기",null).create();
   Runnable tick=new Runnable(){public void run(){
    if(!dialog.isShowing())return;
-   metrics.setText(Server.status+"\n"+ServingLog.summary()+"\n"+ServingLog.resources(Main.this)+"\n\n"+ServingLog.requestMetrics+"\n");
+   metrics.setText(Server.status+"\n"+ServingLog.summary()+"\n"+ServingLog.resources(Main.this)+"\n");
+   performance.setText(ServingLog.requestMetrics);
    String recent=ServingLog.recent(Main.this);
    if(!recent.contentEquals(log.getText())){
     log.setText(recent);
-    history.post(()->history.fullScroll(View.FOCUS_DOWN));
+
    }
    h.postDelayed(this,1000);
   }};
@@ -235,6 +292,8 @@ public class Main extends Activity {
   title.setText(selected.title());
   state.setText(Transfer.current!=null?Transfer.status:!note.isEmpty()?note:exists?Server.status:"모델 관리에서 모델을 받으세요");
   detail.setText("가용 RAM   "+Server.ram()+" MiB     "+Server.timing);
+  addr.setVisibility(Server.ready?View.VISIBLE:View.GONE);
+  chat.setVisibility(Server.ready?View.VISIBLE:View.GONE);
   addr.setText(Server.ready?"http://127.0.0.1:8080/v1\n"+Server.address:"");
   start.setText(Server.active?"서버 중지":"서버 시작");start.setEnabled(!copying&&Transfer.current==null&&exists);chat.setEnabled(Server.ready);
   pick.setEnabled(!busy);ctx.setEnabled(!busy);customContext.setEnabled(!busy);sampling.setEnabled(!busy);lan.setEnabled(!busy);mtp.setEnabled(!busy&&selected.supportsMtp()&&selected!=Models.B12);

@@ -64,8 +64,8 @@ final class ServingLog {
     static synchronized String summary() {
         long seconds = Server.active ? (android.os.SystemClock.elapsedRealtime() - started) / 1000 : 0;
         return String.format(Locale.US,
-            "가용 RAM %d MiB    실행 %d분 %02d초\n생성 중 %d    성공 %d    실패 %d\n평균 생성 시간 %s",
-            Server.ram(), seconds / 60, seconds % 60, active, success, failed,
+            "실행 시간 %d분 %02d초\n생성 중 %d    성공 %d    실패 %d\n평균 생성 시간 %s",
+            seconds / 60, seconds % 60, active, success, failed,
             success == 0 ? "—" : String.format(Locale.US, "%.2f초", elapsed / (1000.0 * success)));
     }
     static synchronized void record(Context context, String event) {
@@ -95,6 +95,8 @@ final class ServingLog {
                 }
             } catch (IOException e) { return "로그를 읽을 수 없습니다."; }
         }
-        return lines.isEmpty() ? "아직 기록이 없습니다." : String.join("\n", lines);
+        ArrayList<String> newest = new ArrayList<>(lines);
+        Collections.reverse(newest);
+        return lines.isEmpty() ? "아직 기록이 없습니다." : String.join("\n\n", newest);
     }
 }
