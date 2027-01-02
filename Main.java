@@ -18,6 +18,7 @@ public class Main extends Activity {
   ScrollView scroll;
   Button manage, sampling;
   Button[] actions = new Button[Models.values().length], erase = new Button[Models.values().length];
+  final Button[] removeModel = new Button[Models.values().length];
   TextView[] info = new TextView[Models.values().length];
   private enum Filter { INSTALLED, GEMMA, QWEN }
   private Filter filter = Filter.INSTALLED;
@@ -291,6 +292,8 @@ public class Main extends Activity {
           experimental ? 0xfff4ca8c : 0xff91e8ce);
       info[j] = label("", 14, 0xffbed0d8);
       actions[j] = button("", v -> action(m));
+      removeModel[j] = button("모델 삭제", v -> confirmRemoval(m));
+      style(removeModel[j], 0xff492832, 0xffffb7bd);
       erase[j] = button("임시 파일 삭제", v -> {
         if (Transfer.current == null && !copying)
           Transfer.status = m.partial(this).delete() ? "임시 파일 삭제됨" : "삭제 실패";
@@ -340,6 +343,35 @@ public class Main extends Activity {
       showManager(false);
     else
       super.onBackPressed();
+  }
+  private void confirmRemoval(Models model) {
+    java.io.File file = model.file(this);
+    new AlertDialog.Builder(this)
+        .setTitle("모델을 삭제할까요?")
+        .setMessage(model.title() + " (" + model.size() + ")\n\n앱에 저장된 모델 파일을 삭제합니다. 다시 사용하려면 다운로드하거나 가져와야 합니다.")
+        .setNegativeButton("취소", null)
+        .setPositiveButton("삭제", (dialog, which) -> {
+          if (Server.active || copying || Transfer.current != null) {
+            Toast.makeText(this, "서버 또는 파일 작업이 끝난 후 다시 시도하세요.", Toast.LENGTH_SHORT).show();
+            return;
+          }
+          boolean selected = Models.selected(this) == model;
+          if (!model.removeInstalled(this, file)) {
+            Transfer.status = "모델을 삭제하지 못했습니다. 파일 상태를 확인하세요.";
+          } else {
+            Transfer.status = model.title() + " 삭제 완료";
+            if (selected) {
+              Models next = Models.selected(this);
+              if (next.installed(this)) Transfer.status += " · " + next.title() + " 선택됨";
+              configureModel(next, true);
+              note = "";
+              Server.status = "시작 대기";
+              Server.timing = "";
+            }
+          }
+          update();
+          Toast.makeText(this, Transfer.status, Toast.LENGTH_SHORT).show();
+        }).show();
   }
   void action(Models m) {
     if (Transfer.current == m) {
@@ -425,6 +457,8 @@ public class Main extends Activity {
               : partial > 0      ? "이어받기"
                                  : "다운로드");
       actions[j].setEnabled(running ? !Transfer.cancelled : !busy && !(installed && selected == m));
+      removeModel[j].setVisibility(installed ? View.VISIBLE : View.GONE);
+      removeModel[j].setEnabled(!busy);
       erase[j].setVisibility(partial > 0 && !busy ? View.VISIBLE : View.GONE);
     }
     for (java.util.Map.Entry<String, LinearLayout> group : groups.entrySet())

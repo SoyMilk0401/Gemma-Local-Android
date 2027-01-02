@@ -102,6 +102,21 @@ enum Models {
   boolean installed(Context c) {
     return file(c).length() == bytes;
   }
+  boolean removeInstalled(Context c, File expected) {
+    File current = file(c);
+    if (!current.equals(expected) || current.length() != bytes || !current.delete())
+      return false;
+    if (selected(c) == this) {
+      c.getSharedPreferences("models", 0).edit().remove("selected").apply();
+      for (Models candidate : values()) {
+        if (candidate.installed(c)) {
+          candidate.select(c);
+          break;
+        }
+      }
+    }
+    return true;
+  }
   static Models selected(Context c) {
     return valueOf(c.getSharedPreferences("models", 0).getString("selected", "E4B"));
   }
