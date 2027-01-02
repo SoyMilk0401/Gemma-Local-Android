@@ -104,7 +104,7 @@ public class Main extends Activity {
       return i;
     });
     setContentView(sv);
-    label("Gemma Local    ·    LiteRT GPU", 13, 0xff91e8ce);
+    label("Gemma Local    ·    LiteRT-LM", 13, 0xff91e8ce);
     title = label("", 26, Color.WHITE);
     title.setTypeface(Typeface.DEFAULT_BOLD);
     manage = button("모델 관리   ·   Hugging Face", v -> showManager(true));
@@ -239,7 +239,7 @@ public class Main extends Activity {
       int j = m.ordinal();
       panel(manager);
       TextView link = label(m.title() + "   ↗", 19, Color.WHITE);
-      if (m == Models.B12)
+      if (m == Models.B12 || (m.qwen() && !m.cpu() && m != Models.Q2_MTP))
         link.setText(m.title() + " · 실험용 ↗");
       link.setTextIsSelectable(false);
       link.setOnClickListener(

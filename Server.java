@@ -12,7 +12,7 @@ import java.util.concurrent.*;
 public class Server extends Service {
   static volatile boolean active, ready;
   static volatile String status = "시작 대기", address = "", timing = "";
-  static native void load(String path, String cache, int ctx, boolean mtp);
+  static native void load(String path, String cache, int ctx, boolean mtp, boolean cpu);
   static native void unload();
   static native byte[] infer(byte[][] input, int max, float temp, int topK, float topP,
       boolean seeded, int seed, double[] measurements, Client sink);
@@ -44,7 +44,7 @@ public class Server extends Service {
     }
     ServingLog.reset();
     active = true;
-    status = "GPU 모델 로딩 중";
+    status = Models.selected(this).backend() + " 모델 로딩 중";
     timing = "";
     address = "";
     NotificationManager nm = getSystemService(NotificationManager.class);
@@ -54,7 +54,7 @@ public class Server extends Service {
     startForeground(1,
         new Notification.Builder(this, "run")
             .setContentTitle("Gemma Local")
-            .setContentText("GPU 서버 실행 중 • 탭하여 관리")
+            .setContentText(Models.selected(this).backend() + " 서버 실행 중 • 탭하여 관리")
             .setContentIntent(pi)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
@@ -99,7 +99,7 @@ public class Server extends Service {
           System.loadLibrary("litert-lm");
           System.loadLibrary("bridge");
           load(Models.selected(this).file(this).getAbsolutePath(), getCacheDir().getAbsolutePath(),
-              ctx, mtp);
+              ctx, mtp, Models.selected(this).cpu());
           infer(new byte[][] {null, null, null,
                     "{\"role\":\"user\",\"content\":\"안녕\"}".getBytes(UTF_8)},
               1, 0, 40, 1, false, 0, null, null);

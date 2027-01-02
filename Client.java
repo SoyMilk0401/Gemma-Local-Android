@@ -66,7 +66,7 @@ final class Client implements Runnable {
     String path = lines[0].split(" ")[1];
     if (path.equals("/health")) {
       json(Server.ready ? 200 : 503,
-          obj("status", Server.ready ? "ok" : "loading", "engine", "LiteRT-LM GPU", "model",
+          obj("status", Server.ready ? "ok" : "loading", "engine", "LiteRT-LM " + Models.selected(service).backend(), "model",
               Models.selected(service).title(), "context", service.ctx, "mtp", service.mtp));
       return;
     }
@@ -87,7 +87,7 @@ final class Client implements Runnable {
         String line;
         while ((line = r.readLine()) != null) page.append(line).append('\n');
         reply(200, "text/html",
-            page.toString().replace("Gemma 4 E4B", Models.selected(service).title()));
+            page.toString().replace("Adreno GPU", Models.selected(service).backend()).replace("Gemma 4 E4B", Models.selected(service).title()));
       }
       return;
     }
@@ -106,10 +106,20 @@ final class Client implements Runnable {
   }
   private void complete(JSONObject req) throws Exception {
     JSONArray m = req.getJSONArray("messages"), tools = req.optJSONArray("tools");
+    boolean jsonTools = Models.selected(service) == Models.Q2_CPU && tools != null && tools.length() > 0
+        && m.length() > 0 && "user".equals(m.getJSONObject(m.length()-1).optString("role"))
+        && m.getJSONObject(m.length()-1).opt("content") instanceof String
+        && !"none".equals(req.optString("tool_choice"));
+    if (jsonTools) {
+      JSONObject last = m.getJSONObject(m.length()-1);
+      last.put("content", "Available functions: " + tools + "\nRequest: " + last.getString("content")
+          + "\nFor tool calls respond only with JSON: {\"name\":\"function_name\",\"arguments\":{\"argument_name\":\"value\"}}. "
+          + "Use exact function and parameter names from the available functions. No code or explanation.");
+    }
     byte[][] a = new byte[4][];
     if (m.getJSONObject(0).getString("role").equals("system"))
       a[0] = m.remove(0).toString().getBytes(UTF_8);
-    if (tools != null && tools.length() > 0)
+    if (!jsonTools && tools != null && tools.length() > 0 && !"none".equals(req.optString("tool_choice")))
       a[1] = tools.toString().getBytes(UTF_8);
     if (m.length() == 0)
       throw new JSONException("messages");
@@ -131,7 +141,7 @@ final class Client implements Runnable {
       boolean ok = false;
       ServingLog.begin();
       try {
-        boolean live = stream && a[1] == null;
+        boolean live = stream && a[1] == null && !jsonTools;
         double[] measurements = {-1, -1, -1, -1, -1};
         byte[] ret = Server.infer(a, options.max, options.temperature, options.topK, options.topP,
             options.seed != null, options.seed == null ? 0 : options.seed, measurements,
@@ -142,6 +152,7 @@ final class Client implements Runnable {
         String reason = "stop";
         if (ret != null && !live) {
           JSONObject msg = normalize(ret);
+          if (jsonTools) convertToolJson(msg, tools);
           if (msg.has("tool_calls"))
             reason = "tool_calls";
           if (stream)
@@ -163,6 +174,43 @@ final class Client implements Runnable {
             (ok ? "REQUEST_OK" : "REQUEST_FAILED") + " " + ms + " ms stream=" + stream
                 + " tools=" + (tools != null && tools.length() > 0));
       }
+    }
+  }
+  private void convertToolJson(JSONObject message, JSONArray tools) throws JSONException {
+    String text = message.optString("content").trim();
+    if (!text.startsWith("{") || !text.endsWith("}")) return;
+    JSONObject candidate;
+    try {
+      JSONTokener tokens = new JSONTokener(text);
+      candidate = new JSONObject(tokens);
+      if (tokens.nextClean() != 0 || candidate.length() != 2) return;
+    } catch (JSONException invalid) {
+      return;
+    }
+    JSONObject args = candidate.optJSONObject("arguments");
+    if (args == null) return;
+    for (int i = 0; i < tools.length(); i++) {
+      JSONObject tool = tools.getJSONObject(i).getJSONObject("function");
+      String name = tool.getString("name");
+      if (!name.equals(candidate.optString("name"))) continue;
+      JSONObject schema = tool.optJSONObject("parameters");
+      JSONObject fields = schema == null ? null : schema.optJSONObject("properties");
+      JSONArray required = schema == null ? null : schema.optJSONArray("required");
+      if (required != null) {
+        for (int j=0; j<required.length(); j++)
+          if (args.isNull(required.getString(j))) return;
+      }
+      Iterator<String> keys = args.keys();
+      while (keys.hasNext()) {
+        String key = keys.next();
+        if (fields == null || !fields.has(key)) return;
+      }
+      JSONObject call = obj("id", "call_" + UUID.randomUUID(), "type", "function",
+          "function", obj("name", name, "arguments", args.toString()));
+      if (streaming) call.put("index",0);
+      message.put("content",JSONObject.NULL);
+      message.put("tool_calls",new JSONArray().put(call));
+      return;
     }
   }
   JSONObject normalize(byte[] raw) throws Exception {

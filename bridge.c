@@ -4,6 +4,7 @@
 
 #include "conversation.h"
 static LiteRtLmEngine* engine;
+static bool cpu_engine;
 static jbyteArray bytes(JNIEnv* e, const char* s) {
   size_t n = strlen(s);
   jbyteArray b = (*e)->NewByteArray(e, n);
@@ -23,12 +24,13 @@ static void fail(JNIEnv* e, const char* s) {
 JNIEXPORT void JNICALL Java_kr_local_gemma_Server_load(JNIEnv* e, jclass cls,
                                                        jstring model,
                                                        jstring dir, jint ctx,
-                                                       jboolean mtp) {
+                                                       jboolean mtp, jboolean cpu) {
   const char *path = (*e)->GetStringUTFChars(e, model, 0),
              *cache = (*e)->GetStringUTFChars(e, dir, 0);
   LiteRtLmEngineSettings* s = NULL;
   LiteRtLmSpeculativeDecodingConfig* d = NULL;
-  C(engine_settings_create(path, "gpu", NULL, NULL, &s))
+  C(engine_settings_create(path, cpu ? "cpu" : "gpu", NULL, NULL, &s))
+  if (cpu) { C(engine_settings_set_num_threads(s, 4)) }
   C(engine_settings_set_cache_dir(s, cache))
   C(engine_settings_set_max_num_tokens(s, ctx))
   C(speculative_decoding_config_create(&d))
@@ -36,6 +38,7 @@ JNIEXPORT void JNICALL Java_kr_local_gemma_Server_load(JNIEnv* e, jclass cls,
   C(engine_settings_set_speculative_decoding_config(s, d))
   C(engine_settings_enable_benchmark(s))
   C(engine_create(s, &engine))
+  cpu_engine = cpu;
 out:
   if (s) litert_lm_engine_settings_delete(s);
   if (d) litert_lm_speculative_decoding_config_delete(d);
@@ -106,6 +109,7 @@ JNIEXPORT jbyteArray JNICALL Java_kr_local_gemma_Server_infer(
     (*e)->GetByteArrayRegion(e, b, 0, n, (jbyte*)a[i]);
   }
   C(conversation_config_create(&cfg))
+  if (cpu_engine) { C(conversation_config_set_extra_context(cfg, "{\"enable_thinking\":false}")) }
   C(session_config_create(&sc))
   C(session_config_set_max_output_tokens(sc, max))
   LiteRtLmSamplerType sampler = temp == 0   ? kLiteRtLmSamplerTypeGreedy

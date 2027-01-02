@@ -11,6 +11,10 @@ enum Models {
       "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415"),
   B12(6410108448L, "df3ff553432f708b7a32cf47246e275a5a7274a8",
       "c5906aebced63602be5e2681b7df34a44eee222c9143fd7d296a6aa75967cf7d"),
+  Q2_CPU(2119843840L, "d166e081613cc1c9e0de88304a7c13f4273a0381",
+      "c2438cb9c050220e667366b4beeca4daac56e693b226420674f53fc40f007c49", "2B", "int8"),
+  Q4_CPU(2754166784L, "4682c96564b685add62fba681721d559cb04ea4e",
+      "878e5d1926ecc4930e24c62de43a7038edeeb0c57446231086b139892984a5fd", "4B", "mixed_int4"),
   Q2(2043740160L, "b8a5aac35cd7d4d96bf281c29b01c92988414ab9",
       "971fb00d80e222ac3b51b6da2f5cc5ff50b985f370f5a4152cf4fbdbac066edf", "2B",
       "int8_fp16_gpu_composite_v0200"),
@@ -43,6 +47,12 @@ enum Models {
   boolean qwen() {
     return qwenSize != null;
   }
+  boolean cpu() {
+    return this == Q2_CPU || this == Q4_CPU;
+  }
+  String backend() {
+    return cpu() ? "CPU" : "GPU";
+  }
   boolean supportsMtp() {
     return !qwen() || this == Q2_MTP;
   }
@@ -54,7 +64,7 @@ enum Models {
   }
   String title() {
     if (qwen())
-      return "Qwen3.5 " + qwenSize + (this == Q2_MTP ? " MTP · 실험용" : "");
+      return "Qwen3.5 " + qwenSize + (cpu() ? " CPU" : this == Q2_MTP ? " MTP · 실험용" : " GPU");
     return "Gemma 4 " + variant();
   }
   String size() {
